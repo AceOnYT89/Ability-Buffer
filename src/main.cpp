@@ -10548,28 +10548,21 @@ finally {
         return 0;
     }
 
-    // Ability Buffer: the search finds the first delay that works. Walk forward through the
-    // unbroken run of delays that also work and pick one, favouring the middle. Stopping at
-    // the first failure keeps the choice inside the same timing window.
+    // Ability Buffer: how many ticks past the original pick a click may move.
+    // 0 behaves exactly like the original mod.
+    static constexpr int RANDOM_SPREAD_TICKS = 2;
+
+    // Pick a tick close to the first working one. The tick after the chosen one must work
+    // too, so a random pick never lands on the last safe tick of a window.
     int pickRandomDelay(int firstDelay, int maxDelayTicks, std::function<bool(int)> const& stillWorks) {
-        using clock = std::chrono::steady_clock;
-        auto startTime = clock::now();
-        int lastDelay = firstDelay;
-        while (lastDelay < maxDelayTicks) {
-            if (std::chrono::duration<double, std::milli>(clock::now() - startTime).count() > state.budgetMilliseconds) {
-                break;
-            }
-            if (!stillWorks(lastDelay + 1)) {
-                break;
-            }
-            ++lastDelay;
+        int const highest = std::min(maxDelayTicks, firstDelay + RANDOM_SPREAD_TICKS + 1);
+        int lastSafe = firstDelay;
+        while (lastSafe < highest && clickMs() <= state.budgetMilliseconds && stillWorks(lastSafe + 1)) {
+            ++lastSafe;
         }
+        int const upper = std::max(firstDelay, lastSafe - 1);
         static std::mt19937 generator { std::random_device {}() };
-        std::uniform_int_distribution<int> pick(firstDelay, lastDelay);
-        std::uniform_int_distribution<int> coin(0, 1);
-        // average two picks so the middle of the window is most likely;
-        // the coin rounds halves evenly instead of always rounding early
-        return (pick(generator) + pick(generator) + coin(generator)) / 2;
+        return std::uniform_int_distribution<int>(firstDelay, upper)(generator);
     }
 
     void queueInput(int tickCount, bool isDown) {
@@ -10759,12 +10752,11 @@ finally {
                 int firstResult = simulate(playLayer, player1, player2, isDual, candidateDelay, true, horizonTicks, releaseAfterTicks, horizonTicks, &orbEnd);
                 RingObject* firstRing = state.pressOrbRingObject;
                 int const firstDelay = candidateDelay;
-                if (firstRing) {
+                if (firstRing && firstResult >= horizonTicks) {
                     candidateDelay = pickRandomDelay(firstDelay, st(std::clamp(state.orbWindowTicks, 1, 64) + 4), [&](int delay) {
                         SimEnd end;
                         int result = simulate(playLayer, player1, player2, isDual, delay, true, horizonTicks, releaseAfterTicks, horizonTicks, &end);
-                        bool survives = result >= horizonTicks || (firstResult < horizonTicks && delay + result >= firstDelay + firstResult);
-                        return end != SimEnd::StopSearch && state.pressOrbRingObject == firstRing && survives;
+                        return end != SimEnd::StopSearch && state.pressOrbRingObject == firstRing && result >= horizonTicks;
                     });
                 }
                 say("orb {} +{}t ({:g}f) -> {}t", state.wasOrbTiming ? "timing" : "press", candidateDelay, candidateDelay * TICK_DURATION, orbLandingTick);
@@ -10832,29 +10824,21 @@ finally {
             return false;
         }
 
-        // Ability Buffer: move from the earliest working tick to a random working tick
-        {
-            auto scoreAt = [&](int delay, SimEnd* end) {
-                return isCubeStyleWave ? waveScore(playLayer, player1, player2, isDual, delay, isDown, horizonTicks, horizonTicks, end)
-                     : isRobotPress    ? robotScore(playLayer, player1, player2, isDual, delay, horizonTicks, horizonTicks, end)
-                     : isSpiderPress   ? spiderScore(playLayer, player1, player2, isDual, delay, horizonTicks, releaseAfterTicks, horizonTicks, end)
-                     : isUfoPress      ? ufoScore(playLayer, player1, player2, isDual, delay, horizonTicks, releaseAfterTicks, horizonTicks, end)
-                     : isShipInput     ? shipScore(playLayer, player1, player2, isDual, delay, isDown, horizonTicks, horizonTicks, end)
-                                       : simulateOrbs(playLayer, player1, player2, isDual, delay, isDown, horizonTicks, releaseAfterTicks, horizonTicks, end);
-            };
+        // Ability Buffer: vary the tick only in modes where a small shift is forgiving.
+        // Wave, ship, swing and robot keep the original tick.
+        if (!isCubeStyleWave && !isShipInput && !isRobotPress && !hasSwing) {
             SimEnd firstEnd;
             int const firstDelay = savedTick;
-            int firstResult = scoreAt(firstDelay, &firstEnd);
+            int const firstResult = simulateOrbs(playLayer, player1, player2, isDual, firstDelay, isDown, horizonTicks, releaseAfterTicks, horizonTicks, &firstEnd);
             RingObject* firstRing = state.pressOrbRingObject;
-            savedTick = pickRandomDelay(firstDelay, maxDelayTicks, [&](int delay) {
-                SimEnd end;
-                int result = scoreAt(delay, &end);
-                bool survives = result >= horizonTicks || (firstResult < horizonTicks && delay + result >= firstDelay + firstResult);
-                return end != SimEnd::StopSearch && state.pressOrbRingObject == firstRing && survives;
-            });
-            // rescore the chosen tick so the robot hold time and landing tick match it
-            SimEnd chosenEnd;
-            landingTick = scoreAt(savedTick, &chosenEnd);
+            // a save that relies on a later extra tap is left exactly where it was
+            if (firstResult >= horizonTicks) {
+                savedTick = pickRandomDelay(firstDelay, maxDelayTicks, [&](int delay) {
+                    SimEnd end;
+                    int result = simulateOrbs(playLayer, player1, player2, isDual, delay, isDown, horizonTicks, releaseAfterTicks, horizonTicks, &end);
+                    return end != SimEnd::StopSearch && state.pressOrbRingObject == firstRing && result >= horizonTicks;
+                });
+            }
         }
 
         if (isDown && !state.skipPressHandling) {
