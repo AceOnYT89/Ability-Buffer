@@ -8,8 +8,8 @@
   },
   "id": "ability.ability-buffer",
   "name": "Ability Buffer",
-  "version": "2.29.12",
-  "developer": "Ability",
+  "version": "1.0.1",
+  "developer": "Ace",
   "description": "a predictive input cheat that moves your early clicks to a random tick that still works.",
   "tags": [
     "gameplay",
