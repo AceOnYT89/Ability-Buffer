@@ -1083,7 +1083,8 @@ namespace {
             { "buffer ready | {} | {} cycles", "búfer listo | {} | {} ciclos", "bộ đệm sẵn sàng | {} | {} chu kỳ", "буфер готов | {} | {} циклов" },
             // credits
             { "ability buffer - who put it together", "ability buffer - quién lo hizo", "ability buffer - ai đã tạo nên", "ability buffer — кто это сделал" },
-            { "creator of ability buffer + original ui", "creador de ability buffer + interfaz original", "người tạo ra ability buffer + giao diện gốc", "автор ability buffer и оригинального интерфейса" },
+            { "creator of ability buffer", "creador de ability buffer", "người tạo ra ability buffer", "автор ability buffer" },
+            { "creator of afterflow + original ui", "creador de afterflow + interfaz original", "người tạo ra afterflow + giao diện gốc", "автор afterflow и оригинального интерфейса" },
             { "the liquid glass style - port of the community fork", "el estilo de vidrio líquido - port de un fork de la comunidad", "kiểu kính lỏng - bản port từ fork cộng đồng", "стиль жидкого стекла — порт форка сообщества" },
             { "baller.w21 - mobile support and a ton of stuff", "baller.w21 - soporte móvil y muchísimas cosas más", "baller.w21 - hỗ trợ di động và rất nhiều thứ", "baller.w21 — поддержка мобильных и очень много всего" },
             { "tick", "tick", "tick", "тик" },
@@ -6510,19 +6511,20 @@ finally {
             // pointer into tr()'s temporary dangles the moment the row initializer ends
             std::string role;
         };
-        CreditRow const rows[4] = {
-            { "fl", "flsyze", tr("creator of ability buffer + original ui") },
+        CreditRow const rows[5] = {
+            { "ac", "Ace", tr("creator of ability buffer") },
+            { "fl", "flsyze", tr("creator of afterflow + original ui") },
             { "br", "bare", tr("the liquid glass style - port of the community fork") },
             { "sa", "Sir Abraham Creakstopher the second", tr("baller.w21 - mobile support and a ton of stuff") },
             { "lg", "Legion", tr("nyxx6_1 - a ton of ideas") },
         };
         float const rowX = 20.f;
         float const rowW = width - 40.f;
-        float const rowH = 54.f;
-        float const rowGap = 8.f;
+        float const rowH = 44.f;
+        float const rowGap = 6.f;
         float const rowBottom = 24.f;
-        for (int index = 0; index < 4; ++index) {
-            float const y = rowBottom + static_cast<float>(3 - index) * (rowH + rowGap);
+        for (int index = 0; index < 5; ++index) {
+            float const y = rowBottom + static_cast<float>(4 - index) * (rowH + rowGap);
             CCRect const rect(rowX, y, rowW, rowH);
             auto* rowBack = makeDrawNode();
             if (!rowBack) {
@@ -10547,8 +10549,8 @@ finally {
     }
 
     // Ability Buffer: the search finds the first delay that works. Walk forward through the
-    // unbroken run of delays that also work and pick one of them at random. Stopping at the
-    // first failure keeps the choice inside the same timing window.
+    // unbroken run of delays that also work and pick one, favouring the middle. Stopping at
+    // the first failure keeps the choice inside the same timing window.
     int pickRandomDelay(int firstDelay, int maxDelayTicks, std::function<bool(int)> const& stillWorks) {
         using clock = std::chrono::steady_clock;
         auto startTime = clock::now();
@@ -10563,7 +10565,11 @@ finally {
             ++lastDelay;
         }
         static std::mt19937 generator { std::random_device {}() };
-        return std::uniform_int_distribution<int>(firstDelay, lastDelay)(generator);
+        std::uniform_int_distribution<int> pick(firstDelay, lastDelay);
+        std::uniform_int_distribution<int> coin(0, 1);
+        // average two picks so the middle of the window is most likely;
+        // the coin rounds halves evenly instead of always rounding early
+        return (pick(generator) + pick(generator) + coin(generator)) / 2;
     }
 
     void queueInput(int tickCount, bool isDown) {
